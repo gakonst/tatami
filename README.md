@@ -102,6 +102,15 @@ CLI). The default has AeroSpace's service mode on option-shift-; with esc, backs
 (close the other windows), f (float) and r (retile). A mode with no binding that leaves it
 is rejected, so a key press can never strand you in one.
 
+With more than one display, `pin 1-5 main`, `pin 6-9 other` or `pin 7 3` keeps
+workspaces on the main display (the one with the menu bar), on the first other one, or on
+a monitor by its number in `query monitors`. A pinned workspace opens there whichever
+display is in use, and goes back there when its display is plugged in again. With one
+display, or with fewer than the number named, a pin does not apply.
+`move-workspace <monitor> [<workspace>]` takes a workspace, by default the one in use, to
+another monitor with its number and its windows; it stays there whatever its pin says,
+also across a restart, until it is moved again.
+
 `toggle accordion` stacks every tile of the workspace at full size, as AeroSpace's
 accordion layout does. Focus, swap and warp then step through the stack in layout order:
 west and north go back, east and south go on, and from a tile of the stack `--wrap` goes

@@ -1074,6 +1074,8 @@ pub const Simulator = struct {
             for (engine.monitors[0..engine.monitors_count], 0..) |*known, index| {
                 if (known.display != entry.display) continue;
                 if (in_use != null and in_use.? == index) continue;
+                // A pinned workspace goes where its pin says, not where it showed.
+                if (engine.workspace_monitor(entry.workspace) != index) continue;
                 assert(known.workspace == entry.workspace);
             }
         }
@@ -1847,6 +1849,13 @@ fn trace_step(
 pub fn run_seed(engine: *Engine, simulator: *Simulator, seed: u64, steps: u32, faults: bool) u64 {
     var config: config_module.Config = undefined;
     config.load_default();
+    // Every other seed pins workspaces: to a side, and to a monitor that may not be there.
+    if (seed % 2 == 0) {
+        config.pins[0] = .main;
+        config.pins[1] = .other;
+        config.pins[2] = .{ .monitor = @intCast(seed / 2 % 4) };
+        config.pins[6] = .other;
+    }
     engine.init(&config);
     simulator.init(engine, .{ .seed = seed, .faults = faults });
     simulator.run(steps);
