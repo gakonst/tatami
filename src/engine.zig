@@ -1219,7 +1219,9 @@ pub const Engine = struct {
         if (monitor != engine.focused_monitor) {
             engine.recent_monitor = engine.focused_monitor;
             engine.focused_monitor = monitor;
-            engine.emit(.{ .warp_mouse = engine.monitors[monitor].frame });
+            if (engine.config.mouse_follows_focus) {
+                engine.emit(.{ .warp_mouse = engine.monitors[monitor].frame });
+            }
         }
         const candidate = engine.workspace_focus_candidate(workspace);
         if (candidate != 0) {

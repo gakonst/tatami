@@ -1332,3 +1332,20 @@ test "commands while every display sleeps do nothing, and queries still answer" 
     try expect_frame(right_half, b);
     try testing.expectEqual(b, engine.focused_window);
 }
+
+test "the pointer follows focus to another monitor, unless mouse-follows-focus is off" {
+    var os = boot("");
+    os.monitors_set(1);
+    os.settle();
+    os.command_run("focus-monitor next");
+    os.settle();
+    try testing.expectEqual(@as(u64, 1), os.mouse_warps);
+    os = boot("mouse-follows-focus off");
+    os.monitors_set(1);
+    os.settle();
+    const before = engine.focused_monitor;
+    os.command_run("focus-monitor next");
+    os.settle();
+    try testing.expect(engine.focused_monitor != before);
+    try testing.expectEqual(@as(u64, 0), os.mouse_warps);
+}
