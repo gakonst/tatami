@@ -47,6 +47,13 @@ pub const Binding = struct {
     source: Span,
 };
 
+/// Which display a workspace lives on while more than one is connected: the main one
+/// (the display with the menu bar), the first other one, or a monitor by its number in
+/// `query monitors`. With one display, or with fewer than the number named, the pin
+/// does not apply and the workspace goes where it would without it.
+pub const Pin = union(enum) { none, main, other, monitor: u8 };
+pub const pins_max = 16;
+
 pub const RuleAction = union(enum) {
     float,
     tile,
@@ -183,6 +190,7 @@ const LineError = error{
     TooManyRules,
     BadGap,
     BadBorder,
+    BadPin,
     BadRule,
     BadAction,
     BadMode,
@@ -206,6 +214,7 @@ pub const Config = struct {
     modes: [modes_max]Span,
     modes_count: u8,
     strings: command.StringPool,
+    pins: [pins_max]Pin,
 
     pub fn init(config: *Config) void {
         config.gap_inner = 0;
@@ -217,6 +226,7 @@ pub const Config = struct {
         config.bindings_count = 0;
         config.rules_count = 0;
         config.strings = .{};
+        config.pins = @splat(Pin.none);
         config.modes[0] = config.strings.add("main") catch unreachable;
         config.modes_count = 1;
     }
@@ -336,7 +346,29 @@ pub const Config = struct {
         if (std.mem.eql(u8, directive, "border")) return config.load_border(rest);
         if (std.mem.eql(u8, directive, "bind")) return config.load_binding(rest);
         if (std.mem.eql(u8, directive, "rule")) return config.load_rule(rest);
+        if (std.mem.eql(u8, directive, "pin")) return config.load_pin(rest);
         return error.UnknownDirective;
+    }
+
+    /// "pin <workspace>[-<workspace>] main|other|<monitor>"
+    fn load_pin(config: *Config, rest: []const u8) LineError!void {
+        const space = std.mem.indexOfAny(u8, rest, " \t") orelse return error.BadPin;
+        const range = rest[0..space];
+        const side = command.trim(rest[space..]);
+        const pin: Pin = if (std.mem.eql(u8, side, "main"))
+            .main
+        else if (std.mem.eql(u8, side, "other"))
+            .other
+        else if (stdx.parse_int(side)) |number| blk: {
+            if (number < 1 or number > 255) return error.BadPin;
+            break :blk .{ .monitor = @intCast(number - 1) };
+        } else return error.BadPin;
+        const dash = std.mem.indexOfScalar(u8, range, '-');
+        const first = stdx.parse_int(if (dash) |d| range[0..d] else range) orelse return error.BadPin;
+        const last = if (dash) |d| stdx.parse_int(range[d + 1 ..]) orelse return error.BadPin else first;
+        if (first < 1 or last < first or last > pins_max) return error.BadPin;
+        var workspace = first;
+        while (workspace <= last) : (workspace += 1) config.pins[@intCast(workspace - 1)] = pin;
     }
 
     fn load_gap(config: *Config, rest: []const u8) LineError!void {
@@ -608,6 +640,34 @@ test "a bad file reports every bad line and loads nothing partially" {
     try testing.expect(std.mem.indexOf(u8, report, "line 7: BadAction") != null);
     try testing.expect(std.mem.indexOf(u8, report, "line 8") == null);
     try testing.expect(std.mem.indexOf(u8, report, "line 1:") == null);
+}
+
+test "a pin names a display by side or by number, and a bad one is reported" {
+    var config: Config = undefined;
+    var buffer: [1024]u8 = undefined;
+    var diagnostics = stdx.Text.init(&buffer);
+    try testing.expect(config.load("pin 1-3 main\npin 4 other\npin 9 2\n", &diagnostics));
+    try testing.expectEqual(Pin.main, config.pins[0]);
+    try testing.expectEqual(Pin.main, config.pins[2]);
+    try testing.expectEqual(Pin.other, config.pins[3]);
+    try testing.expectEqual(Pin{ .monitor = 1 }, config.pins[8]);
+    try testing.expectEqual(Pin.none, config.pins[4]);
+    const bad =
+        \\pin 1
+        \\pin 0 main
+        \\pin 3-2 main
+        \\pin 17 main
+        \\pin 1 left
+        \\pin 1 0
+    ;
+    try testing.expect(!config.load(bad, &diagnostics));
+    const report = diagnostics.slice();
+    var line: u32 = 1;
+    while (line <= 6) : (line += 1) {
+        var name: [32]u8 = undefined;
+        const text = std.fmt.bufPrint(&name, "line {d}: BadPin", .{line}) catch unreachable;
+        try testing.expect(std.mem.indexOf(u8, report, text) != null);
+    }
 }
 
 test "the border of the focused window" {

@@ -120,22 +120,33 @@ fn line_parse(line: []const u8, state: *State) void {
 /// word is missing, is no such number, or is one too many.
 fn record_parse(comptime Record: type, fields: anytype) ?Record {
     var record: Record = undefined;
-    inline for (@typeInfo(Record).@"struct".field_names) |name| {
-        const Field = @FieldType(Record, name);
-        @field(record, name) = switch (Field) {
-            bool => (number_parse(u1, fields) orelse return null) == 1,
-            Rect => .{
-                .x = number_parse(i32, fields) orelse return null,
-                .y = number_parse(i32, fields) orelse return null,
-                .w = number_parse(i32, fields) orelse return null,
-                .h = number_parse(i32, fields) orelse return null,
-            },
-            Label => label_parse(fields) orelse return null,
-            else => number_parse(Field, fields) orelse return null,
-        };
+    const info = @typeInfo(Record).@"struct";
+    inline for (info.field_names, info.field_types, info.field_attrs) |name, Field, attrs| {
+        // A line that ends right before the last field, when that one has a default, was
+        // written before the field existed: it takes the default.
+        const last = comptime std.mem.eql(u8, name, info.field_names[info.field_names.len - 1]);
+        const default = comptime if (last) attrs.defaultValue(Field) else null;
+        @field(record, name) = if (default != null and fields.peek() == null)
+            default.?
+        else
+            field_parse(Field, fields) orelse return null;
     }
     if (fields.next() != null) return null;
     return record;
+}
+
+fn field_parse(comptime Field: type, fields: anytype) ?Field {
+    return switch (Field) {
+        bool => (number_parse(u1, fields) orelse return null) == 1,
+        Rect => .{
+            .x = number_parse(i32, fields) orelse return null,
+            .y = number_parse(i32, fields) orelse return null,
+            .w = number_parse(i32, fields) orelse return null,
+            .h = number_parse(i32, fields) orelse return null,
+        },
+        Label => label_parse(fields) orelse return null,
+        else => number_parse(Field, fields) orelse return null,
+    };
 }
 
 fn number_parse(comptime Number: type, fields: anytype) ?Number {
@@ -162,9 +173,12 @@ test "the state file is read back as it was written" {
         "workspace 0 77 1 1 0 0 0 -\n" ++
         "workspace 4 78 0 0 1 1 1 mail\n" ++
         "workspace 5 0 0 0 0 0 0 -\n" ++
+        "workspace 6 78 0 0 0 0 0 - 1\n" ++
         two_windows;
     parse(source, &state);
-    try testing.expectEqual(@as(u32, 3), state.workspaces_count);
+    try testing.expectEqual(@as(u32, 4), state.workspaces_count);
+    // A line from before moved existed reads as not moved; a newer one carries it.
+    try testing.expect(!state.workspaces[1].moved and state.workspaces[3].moved);
     try testing.expectEqual(@as(u32, 78), state.workspaces[1].display);
     try testing.expect(state.workspaces[0].shown and !state.workspaces[1].shown);
     try testing.expect(state.workspaces[0].focused and state.workspaces[1].recent);
