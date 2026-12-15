@@ -131,7 +131,7 @@ struct BarConfig {
 
 // MARK: Drawing
 
-struct Workspace { let index: Int; let focused: Bool; let label: String }
+struct Workspace: Equatable { let index: Int; let focused: Bool; let label: String }
 // A menu-bar app shown in the bar: its icon, an optional status dot and text.
 struct TrayItem { let id: String; let icon: NSImage; let dot: NSColor?; let text: String }
 
@@ -831,14 +831,28 @@ final class Bar: NSObject, NSApplicationDelegate {
     // folded into the next one, so a burst of them costs two fetches, not one each.
     let fetchQueue = DispatchQueue(label: "tatami-bar.fetch", qos: .userInteractive)
 
+    // A fetch that started before a workspace was marked from its event may answer with
+    // the workspace before: drawn, the highlight would jump back and then forward again.
+    // Such an answer is dropped and the question asked again.
+    var fetchGeneration = 0
+    var shownGeneration = -1
+
     func schedule() {
         DispatchQueue.main.async {
             if self.pending { return }
             self.pending = true
             self.fetchQueue.async {
-                DispatchQueue.main.sync { self.pending = false }
+                var generation = 0
+                DispatchQueue.main.sync {
+                    self.pending = false
+                    self.fetchGeneration += 1
+                    generation = self.fetchGeneration
+                }
                 let snapshot = self.fetch()
-                DispatchQueue.main.async { self.render(snapshot) }
+                DispatchQueue.main.async {
+                    if generation <= self.shownGeneration { return self.schedule() }
+                    self.render(snapshot)
+                }
             }
         }
     }
@@ -875,6 +889,7 @@ final class Bar: NSObject, NSApplicationDelegate {
         }
         view.workspaces = list
         view.display()
+        shownGeneration = fetchGeneration
     }
 
     struct Shown { var title: String; var fullscreen: Bool }
@@ -911,11 +926,13 @@ final class Bar: NSObject, NSApplicationDelegate {
             return
         }
         known = s.windows
+        // Nothing to draw when nothing changed: most events change nothing the bar shows.
+        let same = view.workspaces == s.workspaces && view.title == s.title && fullscreenHidden == s.fullscreen
         view.workspaces = s.workspaces
         view.title = s.title
         fullscreenHidden = s.fullscreen
         apply()
-        view.display()
+        if !same { view.display() }
     }
 }
 
