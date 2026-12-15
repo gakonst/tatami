@@ -1376,6 +1376,22 @@ test "a picture in picture window made sticky by a rule floats over every worksp
     try testing.expectEqual(@as(u32, 0), engine.window_find(video).?.sets_total);
 }
 
+test "a window that a late title makes sticky keeps the keyboard it had" {
+    const os = boot("rule title=\"Wallet\" : sticky\n");
+    const app = os.app_launch("Brave Browser", "com.brave.Browser");
+    const a = open(os, app, .{ .title = "Loading" });
+    os.settle();
+    try testing.expectEqual(a, engine.focused_window);
+    os.command_run("workspace 2");
+    os.settle();
+    // Nothing on workspace 2 takes the keyboard, so macOS keeps it on the parked window.
+    try testing.expectEqual(@as(WindowId, 0), engine.focused_window);
+    os.window_title(a, "Tempo Wallet");
+    os.settle();
+    try testing.expect(engine.window_find(a).?.sticky);
+    try testing.expectEqual(a, engine.focused_window);
+}
+
 // https://github.com/ianyh/Amethyst/issues/1143
 // https://github.com/LGUG2Z/komorebi/issues/406
 // https://github.com/LGUG2Z/komorebi/issues/94
