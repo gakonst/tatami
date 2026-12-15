@@ -1178,6 +1178,8 @@ pub const Engine = struct {
         if (left.last_focus == window.id) left.last_focus = 0;
         window.workspace = shown;
         engine.tabs_follow(window);
+        // It arrives with macOS's keyboard already on it: adopt that focus.
+        if (engine.os_focus == window.id and engine.focused_window != window.id) engine.focus_stale = true;
     }
 
     fn tabs_follow(engine: *Engine, leader: *const Window) void {
