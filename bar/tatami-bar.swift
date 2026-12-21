@@ -683,8 +683,29 @@ final class Bar: NSObject, NSApplicationDelegate {
         panel.ignoresMouseEvents = hide
     }
 
+    /// The pointer is on the top edge of a display, where macOS shows its menu bar.
+    func atTopEdge() -> Bool {
+        let m = NSEvent.mouseLocation
+        return NSScreen.screens.contains { s in
+            let f = s.frame
+            return m.x >= f.minX && m.x < f.maxX && m.y >= f.maxY - 2 && m.y <= f.maxY
+        }
+    }
+
+    /// At the top edge the real menu bar shows at once, wherever along the bar the pointer
+    /// is, as it does without the bar. Returns whether the bar stepped aside.
+    func revealAtTop() -> Bool {
+        guard cfg.hoverReveal, !hoverHidden, atTopEdge() else { return false }
+        hoverTimer?.invalidate()
+        hoverTimer = nil
+        hoverHidden = true
+        apply()
+        return true
+    }
+
     func hover(_ outside: Bool) {
         guard cfg.hoverReveal else { return }
+        if revealAtTop() { return }
         if !outside { hoverTimer?.invalidate(); hoverTimer = nil; return }
         if hoverTimer != nil || hoverHidden { return }
         hoverTimer = Timer.scheduledTimer(withTimeInterval: 0.35, repeats: false) { _ in
@@ -695,7 +716,10 @@ final class Bar: NSObject, NSApplicationDelegate {
     }
 
     func tick() {
-        guard hoverHidden else { return }
+        guard hoverHidden else {
+            _ = revealAtTop()
+            return
+        }
         if NSEvent.mouseLocation.y < screenTop - barHeight - 6 {
             hoverHidden = false
             apply()
